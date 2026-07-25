@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HTML Мессенджер</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: #f0f2f5; display: flex; justify-content: center; align-items: center; height: 100vh; }
+        .chat-container { width: 100%; max-width: 450px; height: 80vh; background: white; display: flex; flex-direction: column; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); overflow: hidden; }
+        .header { background: #0088cc; color: white; padding: 15px; font-size: 18px; font-weight: bold; text-align: center; }
+        .messages { flex: 1; padding: 15px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+        .message { max-width: 75%; padding: 10px 14px; border-radius: 15px; font-size: 15px; line-height: 1.4; word-break: break-word; position: relative; }
+        .message .sender { font-size: 11px; font-weight: bold; margin-bottom: 3px; display: block; opacity: 0.7; }
+        .message.incoming { background: #f1f0f0; align-self: flex-start; border-bottom-left-radius: 5px; }
+        .message.outgoing { background: #e1f5fe; align-self: flex-end; border-bottom-right-radius: 5px; }
+        .input-area { padding: 15px; border-top: 1px solid #e0e0e0; display: flex; gap: 10px; background: #fff; }
+        input[type="text"] { flex: 1; padding: 12px; border: 1px solid #ccc; border-radius: 20px; outline: none; font-size: 14px; }
+        input[type="text"]:focus { border-color: #0088cc; }
+        button { background: #0088cc; color: white; border: none; padding: 0 20px; border-radius: 20px; cursor: pointer; font-weight: bold; transition: background 0.2s; }
+        button:hover { background: #0077b5; }
+        .name-modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: flex; justify-content: center; align-items: center; z-index: 10; }
+        .modal-content { background: white; padding: 25px; border-radius: 12px; text-align: center; width: 90%; max-width: 350px; }
+        .modal-content h3 { margin-bottom: 15px; color: #333; }
+        .modal-content input { width: 100%; padding: 10px; margin-bottom: 15px; border: 1px solid #ccc; border-radius: 8px; }
+    </style>
+</head>
+<body>
+
+    <!-- ОКНО АВТОРИЗАЦИИ (Кнопка полностью исправлена) -->
+    <div class="name-modal" id="nameModal">
+        <div class="modal-content">
+            <h3>Введите ваше имя</h3>
+            <input type="text" id="usernameInput" placeholder="Ваше имя..." maxlength="15">
+            <button onclick="setUsername()">Войти в чат</button>
+        </div>
+    </div>
+
+    <!-- ОКНО ЧАТА -->
+    <div class="chat-container">
+        <div class="header">Общий Чат</div>
+        <div class="messages" id="messagesBox"></div>
+        <div class="input-area">
+            <input type="text" id="messageInput" placeholder="Напишите сообщение..." onkeypress="handleKeyPress(event)">
+            <button onclick="sendMessage()">Отправить</button>
+        </div>
+    </div>
+
+    <script>
+        let username = "";
+        
+        // Уникальный ID комнаты. У вас и у подруги он должен быть одинаковым!
+        const chatRoom = "my_secret_chat_room_2026"; 
+        
+        const subscribeUrl = `https://ntfy.sh{chatRoom}/sse`;
+        const publishUrl = `https://ntfy.sh{chatRoom}`;
+
+        // Функция кнопки "Войти в чат" — теперь она точно работает
+        function setUsername() {
+            const input = document.getElementById('usernameInput');
+            if (input.value.trim() !== "") {
+                username = input.value.trim();
+                document.getElementById('nameModal').style.display = 'none'; // Закрываем окно
+                initChat(); // Включаем сеть
+            }
+        }
+
+        // Подключение к сети для получения чужих сообщений
+        function initChat() {
+            const eventSource = new EventSource(subscribeUrl);
+            
+            eventSource.onmessage = function(event) {
+                const data = JSON.parse(event.data);
+                if (data.event === "message" && data.message) {
+                    try {
+                        const parsedMsg = JSON.parse(data.message);
+                        // Показываем сообщение, только если его прислал другой человек
+                        if (parsedMsg.user !== username) {
+                            displayMessage(parsedMsg.user, parsedMsg.text, false);
+                        }
+                    } catch (e) {}
+                }
+            };
+
+            // Приветствие от системы при успешном входе
+            displayMessage("Система", `Добро пожаловать, ${username}! Чат готов к работе.`, false);
+        }
+
+        // Отправка вашего сообщения
+        async function sendMessage() {
+            const input = document.getElementById('messageInput');
+            const text = input.value.trim();
+            if (text === "") return;
+
+            const payload = { user: username, text: text };
+
+            // Сразу отображаем у себя справа
+            displayMessage(username, text, true);
+            input.value = "";
+
+            try {
+                await fetch(publishUrl, {
+                    method: 'POST',
+                    body: JSON.stringify(payload)
+                });
+            } catch (error) {
+                console.error("Ошибка отправки:", error);
+            }
+        }
+
+        // Вывод сообщения на экран
+        function displayMessage(sender, text, isMyMessage) {
+            const messagesBox = document.getElementById('messagesBox');
+            const msgDiv = document.createElement('div');
+            
+            msgDiv.className = `message ${isMyMessage ? 'outgoing' : 'incoming'}`;
+            msgDiv.innerHTML = `<span class="sender">${sender}</span>${escapeHtml(text)}`;
+            
+            messagesBox.appendChild(msgDiv);
+            messagesBox.scrollTop = messagesBox.scrollHeight;
+        }
+
+        function handleKeyPress(event) {
+            if (event.key === 'Enter') { sendMessage(); }
+        }
+
+        function escapeHtml(text) {
+            const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
+            return text.replace(/[&<>"']/g, m => map[m]);
+        }
+    </script>
+</body>
+</html>
